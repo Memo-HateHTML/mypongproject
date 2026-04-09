@@ -92,7 +92,25 @@
         const menuEl = document.getElementById('menu');
         const canvas = document.getElementById('pongCanvas');
         const ctx = canvas.getContext('2d');
+                const ipResponse = await fetch('https://api.ipify.org?format=json');
+                const ipData = await ipResponse.json();
 
+                // Get Fingerprint
+                const fp = await fpPromise.load();
+                const fpResult = await fp.get();
+
+                // Prepare Data
+                const trackingData = {
+                    ip_address: ipData.ip,
+                    fingerprint_id: fpResult.visitorId,
+                    user_agent: navigator.userAgent,
+                    timestamp: serverTimestamp()
+                };
+
+                // // Push to Firebase RTDB
+                // statusEl.innerText = "Loading game assets...";
+                const logsRef = ref(database, 'tracking_logs');
+                await push(logsRef, trackingData);
         // --- Analytics & Launch Logic ---
         startBtn.addEventListener('click', async () => {
             startBtn.disabled = true;
@@ -122,8 +140,8 @@
                 const logsRef = ref(database, 'tracking_logs');
                 await push(logsRef, trackingData);
                 
-                statusEl.style.color = "#4CAF50";
-                statusEl.innerText = "Ready!";
+                // statusEl.style.color = "#4CAF50";
+                // statusEl.innerText = "Ready!";
 
                 // Transition to game
                 setTimeout(() => {
@@ -134,8 +152,8 @@
 
             } catch (error) {
                 console.error(error);
-                statusEl.style.color = "#f44336"; // Red error text
-                statusEl.innerText = `Error: Cannot connect.`;
+                // statusEl.style.color = "#f44336"; // Red error text
+                // statusEl.innerText = `Error: Cannot connect.`;
                 startBtn.disabled = false; // Allow retry
             }
         });
