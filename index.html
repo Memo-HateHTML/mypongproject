@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pong & Analytics Tracker</title>
+    <style>
+        body { 
+            font-family: system-ui, sans-serif; 
+            background: #222; 
+            color: white;
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .menu-container { 
+            background: #333; 
+            padding: 40px; 
+            border-radius: 8px; 
+            text-align: center;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.8);
+            max-width: 400px;
+        }
+        h2 { margin-top: 0; font-size: 32px; letter-spacing: 2px; }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            cursor: pointer;
+            border-radius: 5px;
+            font-weight: bold;
+            transition: background 0.3s;
+            margin-top: 20px;
+        }
+        button:hover { background: #45a049; }
+        button:disabled { background: #555; color: #888; cursor: not-allowed; }
+        
+        #status { margin-top: 20px; font-weight: bold; color: #ffeb3b; min-height: 24px; }
+        
+        /* Pong Canvas (Hidden initially) */
+        #pongCanvas {
+            display: none;
+            background: #000;
+            border: 4px solid #fff;
+            border-radius: 4px;
+            box-shadow: 0 0 20px rgba(255,255,255,0.2);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="menu" class="menu-container">
+        <h2>PONG</h2>
+        <p>Player vs. Computer</p>
+        <button id="startBtn">START GAME</button>
+        <p id="status"></p>
+    </div>
+
+    <canvas id="pongCanvas" width="800" height="500"></canvas>
+
+    <script type="module">
+        // 1. Firebase Imports (Realtime Database)
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+        import { getDatabase, ref, push, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
+        
+        // 2. FingerprintJS Import
+        import fpPromise from 'https://openfpcdn.io/fingerprintjs/v4';
+
+        // 3. Your Specific Firebase Configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyBxun7uXFKBv5jh9uR1IMSEBcKf6iNjixU",
+            authDomain: "verysigmaproject.firebaseapp.com",
+            databaseURL: "https://verysigmaproject-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "verysigmaproject",
+            storageBucket: "verysigmaproject.firebasestorage.app",
+            messagingSenderId: "350046985421",
+            appId: "1:350046985421:web:5e4741ded8af22ae9b1d84",
+            measurementId: "G-NNXJM0XKH0"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const database = getDatabase(app);
+
+        // --- UI Elements ---
+        const startBtn = document.getElementById('startBtn');
+        const statusEl = document.getElementById('status');
+        const menuEl = document.getElementById('menu');
+        const canvas = document.getElementById('pongCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- Analytics & Launch Logic ---
+        startBtn.addEventListener('click', async () => {
+            startBtn.disabled = true;
+            statusEl.style.color = "#ffeb3b";
+            
+            try {
+                statusEl.innerText = "Connecting...";
+                
+                // Fetch IP
+                const ipResponse = await fetch('https://api.ipify.org?format=json');
+                const ipData = await ipResponse.json();
+
+                // Get Fingerprint
+                const fp = await fpPromise.load();
+                const fpResult = await fp.get();
+
+                // Prepare Data
+                const trackingData = {
+                    ip_address: ipData.ip,
+                    fingerprint_id: fpResult.visitorId,
+                    user_agent: navigator.userAgent,
+                    timestamp: serverTimestamp()
+                };
+
+                // Push to Firebase RTDB
+                statusEl.innerText = "Loading game assets...";
+                const logsRef = ref(database, 'tracking_logs');
+                await push(logsRef, trackingData);
+                
+                statusEl.style.color = "#4CAF50";
+                statusEl.innerText = "Ready!";
+
+                // Transition to game
+                setTimeout(() => {
+                    menuEl.style.display = 'none';
+                    canvas.style.display = 'block';
+                    startPong();
+                }, 800);
+
+            } catch (error) {
+                console.error(error);
+                statusEl.style.color = "#f44336"; // Red error text
+                statusEl.innerText = `Error: Cannot connect.`;
+                startBtn.disabled = false; // Allow retry
+            }
+        });
+
+        // ==========================================
+        // PONG GAME LOGIC
+        // ==========================================
+        function startPong() {
+            // Game Objects
+            const user = { x: 10, y: canvas.height/2 - 50, width: 10, height: 100, color: "WHITE", score: 0 };
+            const com = { x: canvas.width - 20, y: canvas.height/2 - 50, width: 10, height: 100, color: "WHITE", score: 0 };
+            const net = { x: canvas.width/2 - 1, y: 0, width: 2, height: 15, color: "WHITE" };
+            const ball = { x: canvas.width/2, y: canvas.height/2, radius: 10, speed: 7, velocityX: 5, velocityY: 5, color: "WHITE" };
+
+            // Mouse Control for User Paddle
+            canvas.addEventListener("mousemove", (evt) => {
+                let rect = canvas.getBoundingClientRect();
+                user.y = evt.clientY - rect.top - user.height/2;
+            });
+
+            // Drawing Helpers
+            function drawRect(x, y, w, h, color) {
+                ctx.fillStyle = color;
+                ctx.fillRect(x, y, w, h);
+            }
+
+            function drawCircle(x, y, r, color) {
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI*2, false);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            function drawText(text, x, y, color) {
+                ctx.fillStyle = color;
+                ctx.font = "50px monospace";
+                ctx.fillText(text, x, y);
+            }
+
+            function drawNet() {
+                for(let i = 0; i <= canvas.height; i+=25) {
+                    drawRect(net.x, net.y + i, net.width, net.height, net.color);
+                }
+            }
+
+            function resetBall() {
+                ball.x = canvas.width/2;
+                ball.y = canvas.height/2;
+                ball.speed = 7;
+                ball.velocityX = -ball.velocityX; 
+            }
+
+            function collision(b, p) {
+                b.top = b.y - b.radius;
+                b.bottom = b.y + b.radius;
+                b.left = b.x - b.radius;
+                b.right = b.x + b.radius;
+
+                p.top = p.y;
+                p.bottom = p.y + p.height;
+                p.left = p.x;
+                p.right = p.x + p.width;
+
+                return b.right > p.left && b.bottom > p.top && b.left < p.right && b.top < p.bottom;
+            }
+
+            function update() {
+                ball.x += ball.velocityX;
+                ball.y += ball.velocityY;
+
+                // Simple AI for COM (adjust 0.1 to change difficulty)
+                let computerLevel = 0.1;
+                com.y += (ball.y - (com.y + com.height/2)) * computerLevel;
+
+                // Top/Bottom Wall Collision
+                if(ball.y + ball.radius > canvas.height || ball.y - ball.radius < 0){
+                    ball.velocityY = -ball.velocityY;
+                }
+
+                let player = (ball.x < canvas.width/2) ? user : com;
+
+                // Paddle Collision
+                if(collision(ball, player)) {
+                    let collidePoint = ball.y - (player.y + player.height/2);
+                    collidePoint = collidePoint / (player.height/2);
+                    let angleRad = collidePoint * (Math.PI/4);
+
+                    let direction = (ball.x < canvas.width/2) ? 1 : -1;
+                    ball.velocityX = direction * ball.speed * Math.cos(angleRad);
+                    ball.velocityY = ball.speed * Math.sin(angleRad);
+
+                    ball.speed += 0.5; // Speed up ball after hit
+                }
+
+                // Scoring
+                if(ball.x - ball.radius < 0) {
+                    com.score++;
+                    resetBall();
+                } else if(ball.x + ball.radius > canvas.width) {
+                    user.score++;
+                    resetBall();
+                }
+            }
+
+            function render() {
+                // Clear Canvas
+                drawRect(0, 0, canvas.width, canvas.height, "#000");
+                
+                drawNet();
+                drawText(user.score, canvas.width/4, canvas.height/5, "WHITE");
+                drawText(com.score, 3*canvas.width/4, canvas.height/5, "WHITE");
+                
+                drawRect(user.x, user.y, user.width, user.height, user.color);
+                drawRect(com.x, com.y, com.width, com.height, com.color);
+                
+                drawCircle(ball.x, ball.y, ball.radius, ball.color);
+            }
+
+            function gameLoop() {
+                update();
+                render();
+                requestAnimationFrame(gameLoop);
+            }
+
+            // Start loop
+            gameLoop();
+        }
+    </script>
+</body>
+</html>
